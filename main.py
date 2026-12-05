@@ -11,7 +11,8 @@ class TypeSpeedGUI:
         self.root.geometry("800x600")
 
         text_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test.txt")
-        self.texts = open(text_path, "r").read().split("\n")
+        with open(text_path, "r") as f:
+            self.texts = f.read().split("\n")
 
         self.frame = tk.Frame(self.root)
 
@@ -58,7 +59,8 @@ class TypeSpeedGUI:
             cps = len(self.input_entry.get())/self.counter
             cpm = cps * 60 
             self.speed_label.config(text=f"Speed: \n{cps:.2f} CPS \n{cpm:.2f} CPM")
-            wps = len(self.input_entry.get().split(" "))/self.counter
+            # Standard: un "cuvant" = 5 caractere
+            wps = len(self.input_entry.get())/5/self.counter
             wpm = wps * 60 
             self.speed_label.config(text= f"Speed \n {cps:.2f} CPS \n {cpm:.2f} CPM\n{wps:.2f} WPS\n{wpm:.2f} WPM")
 
@@ -72,4 +74,5 @@ class TypeSpeedGUI:
         self.input_entry.delete(0, tk.END)
 
 
-TypeSpeedGUI()
+if __name__ == "__main__":
+    TypeSpeedGUI()
