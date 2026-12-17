@@ -40,6 +40,9 @@ class TypeSpeedGUI:
         self.finished = False
         self.start_time = None
         self.timer_id = None
+        self.previous_typed = ""
+        self.total_typed = 0
+        self.total_errors = 0
 
         self.root.bind("<Control-r>", self.reset)
         self.root.bind("<Control-R>", self.reset)
@@ -52,6 +55,14 @@ class TypeSpeedGUI:
 
         target = self.sample_label.cget("text")
         typed = self.input_entry.get()
+
+        # Numaram fiecare caracter nou tastat; greselile raman numarate
+        # chiar daca sunt sterse ulterior cu Backspace
+        for index in range(len(self.previous_typed), len(typed)):
+            self.total_typed += 1
+            if index >= len(target) or typed[index] != target[index]:
+                self.total_errors += 1
+        self.previous_typed = typed
 
         if typed and not self.running:
             self.running = True
@@ -76,14 +87,13 @@ class TypeSpeedGUI:
             self.update_stats()
 
     def update_stats(self):
-        target = self.sample_label.cget("text")
         typed = self.input_entry.get()
-        compared_length = min(len(typed), len(target))
-        correct_chars = sum(
-            typed[index] == target[index] for index in range(compared_length)
+        wrong_chars = self.total_errors
+        accuracy = (
+            (self.total_typed - self.total_errors) / self.total_typed * 100
+            if self.total_typed
+            else 0.0
         )
-        wrong_chars = len(typed) - correct_chars
-        accuracy = (correct_chars / len(typed) * 100) if typed else 0.0
 
         elapsed = time.monotonic() - self.start_time if self.start_time else 0.0
         if elapsed > 0:
@@ -112,6 +122,9 @@ class TypeSpeedGUI:
         self.running = False
         self.finished = False
         self.start_time = None
+        self.previous_typed = ""
+        self.total_typed = 0
+        self.total_errors = 0
         if self.timer_id is not None:
             self.root.after_cancel(self.timer_id)
             self.timer_id = None
