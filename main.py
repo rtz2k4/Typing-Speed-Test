@@ -40,6 +40,9 @@ class TypeSpeedGUI:
         self.finished = False
         self.start_time = None
         self.timer_id = None
+        self.total_keystrokes = 0
+        self.error_count = 0
+        self.previous_typed = ""
 
         self.root.bind("<Control-r>", self.reset)
         self.root.bind("<Control-R>", self.reset)
@@ -52,6 +55,7 @@ class TypeSpeedGUI:
 
         target = self.sample_label.cget("text")
         typed = self.input_entry.get()
+        self.count_new_chars(typed, target)
 
         if typed and not self.running:
             self.running = True
@@ -75,15 +79,47 @@ class TypeSpeedGUI:
                 self.timer_id = None
             self.update_stats()
 
+    def count_new_chars(self, typed, target):
+        """Numără caracterele nou introduse de la ultima verificare.
+
+        Contoarele doar cresc: o greșeală ștearsă cu Backspace rămâne
+        în statistici, deci precizia reflectă toate tastele apăsate.
+        """
+        previous = self.previous_typed
+        self.previous_typed = typed
+        if typed == previous:
+            return
+
+        # Partea comună de la început și de la sfârșit nu e nouă;
+        # ce rămâne la mijloc a fost tastat acum (merge și când
+        # cursorul e mutat sau o selecție e înlocuită).
+        shorter = min(len(previous), len(typed))
+        prefix = 0
+        while prefix < shorter and previous[prefix] == typed[prefix]:
+            prefix += 1
+        suffix = 0
+        while (
+            suffix < shorter - prefix
+            and previous[-1 - suffix] == typed[-1 - suffix]
+        ):
+            suffix += 1
+
+        inserted = typed[prefix : len(typed) - suffix]
+        for offset, char in enumerate(inserted):
+            index = prefix + offset
+            self.total_keystrokes += 1
+            if index >= len(target) or char != target[index]:
+                self.error_count += 1
+
     def update_stats(self):
-        target = self.sample_label.cget("text")
         typed = self.input_entry.get()
-        compared_length = min(len(typed), len(target))
-        correct_chars = sum(
-            typed[index] == target[index] for index in range(compared_length)
+        wrong_chars = self.error_count
+        correct_chars = self.total_keystrokes - self.error_count
+        accuracy = (
+            correct_chars / self.total_keystrokes * 100
+            if self.total_keystrokes
+            else 0.0
         )
-        wrong_chars = len(typed) - correct_chars
-        accuracy = (correct_chars / len(typed) * 100) if typed else 0.0
 
         elapsed = time.monotonic() - self.start_time if self.start_time else 0.0
         if elapsed > 0:
@@ -112,6 +148,9 @@ class TypeSpeedGUI:
         self.running = False
         self.finished = False
         self.start_time = None
+        self.total_keystrokes = 0
+        self.error_count = 0
+        self.previous_typed = ""
         if self.timer_id is not None:
             self.root.after_cancel(self.timer_id)
             self.timer_id = None
