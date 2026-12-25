@@ -4,22 +4,30 @@ import time
 import tkinter as tk
 from pathlib import Path
 
-TEXTS_FILE = Path(__file__).resolve().with_name("test.txt")
+TEXTS_DIR = Path(__file__).resolve().parent
+TEXT_FILES = ("test.txt", "long_texts.txt")
+
+
+def load_texts(filename):
+    lines = (TEXTS_DIR / filename).read_text(encoding="utf-8").splitlines()
+    texts = [line.strip() for line in lines if line.strip()]
+    if not texts:
+        raise ValueError(f"{filename} nu conține niciun text pentru testare.")
+    return texts
 
 
 class TypeSpeedGUI:
     def __init__(self):
-        lines = TEXTS_FILE.read_text(encoding="utf-8").splitlines()
-        self.texts = [line.strip() for line in lines if line.strip()]
-        if not self.texts:
-            raise ValueError("test.txt nu conține niciun text pentru testare.")
+        self.texts = [text for name in TEXT_FILES for text in load_texts(name)]
 
         self.root = tk.Tk()
         self.root.title("Typing Speed Application")
         self.root.geometry("800x600")
         frame = tk.Frame(self.root)
         frame.pack(expand=True)
-        self.sample_label = tk.Label(frame, font=("Helvetica", 18), wraplength=700)
+        self.sample_label = tk.Label(
+            frame, font=("Helvetica", 18), wraplength=700, justify="left"
+        )
         self.input_entry = tk.Entry(frame, width=40, font=("Helvetica", 24))
         self.speed_label = tk.Label(frame, font=("Helvetica", 18), justify="left")
         button = tk.Button(frame, text="Rundă nouă (Ctrl+R)", command=self.reset)
