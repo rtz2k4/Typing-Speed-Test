@@ -10,7 +10,16 @@ from pathlib import Path
 TEXTS_DIR = Path(__file__).resolve().parent
 TEXT_FILES = ("test.txt", "long_texts.txt")
 TIME_LIMIT = 60  # secunde, în modul cu timer
-SAMPLE_WIDTH = 52  # caractere pe rând în textul de copiat
+SAMPLE_WIDTH = 56  # caractere pe rând în textul de copiat
+
+# Culorile interfeței
+BG = "#2b2d31"
+PANEL = "#232529"
+MUTED = "#8b8e97"
+ACCENT = "#e8b33a"
+CORRECT = "#7cc47f"
+WRONG = "#f0716b"
+WRONG_BG = "#4a2c2e"
 
 
 def load_texts(filename):
@@ -28,39 +37,61 @@ class TypeSpeedGUI:
 
         self.root = tk.Tk()
         self.root.title("Typing Speed Application")
-        self.root.geometry("800x600")
-        frame = tk.Frame(self.root)
-        frame.pack(expand=True)
-        self.timed = tk.BooleanVar(value=False)
-        modes = tk.Frame(frame)
-        for label, value in (("Text", False), (f"{TIME_LIMIT} secunde", True)):
-            tk.Radiobutton(
-                modes, text=label, value=value, variable=self.timed,
-                command=self.reset, font=("Helvetica", 12), takefocus=0,
-            ).pack(side="left", padx=5)
-        modes.pack()
-        self.time_label = tk.Label(frame, font=("Helvetica", 22, "bold"))
-        self.time_label.pack()
+        self.root.geometry("1000x650")
+        self.root.config(bg=BG)
         # Font cu lățime fixă, ca rândurile să se rupă exact ca în textwrap.
         mono = "Consolas" if "Consolas" in tkfont.families() else "Courier"
+        frame = tk.Frame(self.root, bg=BG)
+        frame.pack(expand=True)
+
+        self.timed = tk.BooleanVar(value=False)
+        modes = tk.Frame(frame, bg=PANEL, padx=12, pady=4)
+        modes.pack()
+        self.mode_buttons = {}
+        for label, value in (("Text", False), (f"{TIME_LIMIT} secunde", True)):
+            self.mode_buttons[value] = tk.Radiobutton(
+                modes, text=label, value=value, variable=self.timed,
+                command=self.reset, font=(mono, 12), takefocus=0, indicatoron=False,
+                bd=0, padx=10, pady=4, bg=PANEL, selectcolor=PANEL,
+                activebackground=PANEL, activeforeground=ACCENT, cursor="hand2",
+            )
+            self.mode_buttons[value].pack(side="left")
+
+        self.time_label = tk.Label(frame, font=(mono, 20), bg=BG, fg=ACCENT)
+        self.time_label.pack(pady=(14, 0))
+        # spacing2 desparte rândurile; spacing3 e egal, ca Tk să calculeze înălțimea.
         self.sample_text = tk.Text(
-            frame, font=(mono, 18), width=SAMPLE_WIDTH, wrap="word", fg="#808080",
-            bg=self.root.cget("bg"), relief="flat", highlightthickness=0,
-            cursor="arrow", takefocus=0,
+            frame, font=(mono, 22), width=SAMPLE_WIDTH, wrap="word", fg=MUTED, bg=BG,
+            relief="flat", highlightthickness=0, cursor="arrow", takefocus=0,
+            spacing2=8, spacing3=8,
         )
         # Fără legăturile clasei Text: nu se poate edita, selecta sau primi focus.
         self.sample_text.bindtags((str(self.sample_text), str(self.root), "all"))
-        self.sample_text.tag_config("correct", foreground="#2e7d32")
-        self.sample_text.tag_config("wrong", foreground="#c62828", background="#fde0e0")
-        self.sample_text.tag_config("current", underline=True, background="#dde8ff")
+        self.sample_text.tag_config("correct", foreground=CORRECT)
+        self.sample_text.tag_config("wrong", foreground=WRONG, background=WRONG_BG)
+        self.sample_text.tag_config("current", foreground=ACCENT, underline=True)
+        self.sample_text.pack(pady=10)
+
         self.typed_var = tk.StringVar()
         self.input_entry = tk.Entry(
-            frame, width=40, font=("Helvetica", 24), textvariable=self.typed_var
+            frame, width=20, font=(mono, 22), justify="center", relief="flat",
+            textvariable=self.typed_var, bg=PANEL, insertbackground=ACCENT,
+            disabledbackground=PANEL, disabledforeground=MUTED,
         )
-        self.speed_label = tk.Label(frame, font=("Helvetica", 18), justify="left")
-        button = tk.Button(frame, text="Rundă nouă (Ctrl+R)", command=self.reset)
-        for widget in (self.sample_text, self.input_entry, self.speed_label, button):
-            widget.pack(padx=5, pady=10)
+        self.input_entry.pack(pady=10, ipady=6)
+        self.speed_label = tk.Label(frame, font=(mono, 13), bg=BG, fg=MUTED)
+        self.speed_label.pack(pady=10)
+
+        restart = tk.Frame(frame, bg=BG)
+        restart.pack()
+        button = tk.Button(
+            restart, text="↻", command=self.reset, font=(mono, 20), bd=0, bg=BG,
+            fg=MUTED, activebackground=BG, activeforeground=ACCENT, cursor="hand2",
+        )
+        button.bind("<Enter>", lambda _event: button.config(fg=ACCENT))
+        button.bind("<Leave>", lambda _event: button.config(fg=MUTED))
+        button.pack(side="left")
+        tk.Label(restart, text="Ctrl+R", font=(mono, 11), bg=BG, fg=MUTED).pack(side="left")
 
         # Reacționează la fiecare modificare a casetei, nu la ridicarea tastei.
         self.typed_var.trace_add("write", self.on_typed)
@@ -76,6 +107,8 @@ class TypeSpeedGUI:
         self.finished = False
         self.keystrokes = self.errors = self.correct_done = 0
         self.previous_typed = ""
+        for value, mode_button in self.mode_buttons.items():
+            mode_button.config(fg=ACCENT if value == self.timed.get() else MUTED)
         texts = self.long_texts if self.timed.get() else self.texts
         self.load_sample(random.choice(texts))
         self.input_entry.config(state="normal")
@@ -127,7 +160,7 @@ class TypeSpeedGUI:
         if typed and self.start_time is None:
             self.start_time = time.monotonic()
         correct_so_far = self.words[self.word_index].startswith(typed)
-        self.input_entry.config(fg="#2e7d32" if correct_so_far else "#c62828")
+        self.input_entry.config(fg=CORRECT if correct_so_far else WRONG)
         self.update_stats()
 
     def submit_word(self, _event=None):
