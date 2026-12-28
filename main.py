@@ -1,3 +1,4 @@
+import math
 import os
 import random
 import textwrap
@@ -8,6 +9,7 @@ from pathlib import Path
 
 TEXTS_DIR = Path(__file__).resolve().parent
 TEXT_FILES = ("test.txt", "long_texts.txt")
+TIME_LIMIT = 60  # secunde, în modul cu timer
 SAMPLE_WIDTH = 52  # caractere pe rând în textul de copiat
 
 
@@ -22,12 +24,23 @@ def load_texts(filename):
 class TypeSpeedGUI:
     def __init__(self):
         self.texts = [text for name in TEXT_FILES for text in load_texts(name)]
+        self.long_texts = load_texts("long_texts.txt")
 
         self.root = tk.Tk()
         self.root.title("Typing Speed Application")
         self.root.geometry("800x600")
         frame = tk.Frame(self.root)
         frame.pack(expand=True)
+        self.timed = tk.BooleanVar(value=False)
+        modes = tk.Frame(frame)
+        for label, value in (("Text", False), (f"{TIME_LIMIT} secunde", True)):
+            tk.Radiobutton(
+                modes, text=label, value=value, variable=self.timed,
+                command=self.reset, font=("Helvetica", 12), takefocus=0,
+            ).pack(side="left", padx=5)
+        modes.pack()
+        self.time_label = tk.Label(frame, font=("Helvetica", 22, "bold"))
+        self.time_label.pack()
         # Font cu lățime fixă, ca rândurile să se rupă exact ca în textwrap.
         mono = "Consolas" if "Consolas" in tkfont.families() else "Courier"
         self.sample_text = tk.Text(
@@ -40,13 +53,17 @@ class TypeSpeedGUI:
         self.sample_text.tag_config("correct", foreground="#2e7d32")
         self.sample_text.tag_config("wrong", foreground="#c62828", background="#fde0e0")
         self.sample_text.tag_config("current", underline=True, background="#dde8ff")
-        self.input_entry = tk.Entry(frame, width=40, font=("Helvetica", 24))
+        self.typed_var = tk.StringVar()
+        self.input_entry = tk.Entry(
+            frame, width=40, font=("Helvetica", 24), textvariable=self.typed_var
+        )
         self.speed_label = tk.Label(frame, font=("Helvetica", 18), justify="left")
         button = tk.Button(frame, text="Rundă nouă (Ctrl+R)", command=self.reset)
         for widget in (self.sample_text, self.input_entry, self.speed_label, button):
             widget.pack(padx=5, pady=10)
 
-        self.input_entry.bind("<KeyRelease>", self.on_key_release)
+        # Reacționează la fiecare modificare a casetei, nu la ridicarea tastei.
+        self.typed_var.trace_add("write", self.on_typed)
         for key in ("<space>", "<Return>", "<KP_Enter>"):
             self.input_entry.bind(key, self.submit_word)
         self.root.bind("<Control-r>", self.reset)
@@ -55,23 +72,27 @@ class TypeSpeedGUI:
         self.tick()
 
     def reset(self, _event=None):
-        self.words = random.choice(self.texts).split()
-        self.target = " ".join(self.words)
-        self.word_index = self.word_start = 0
         self.start_time = None
         self.finished = False
         self.keystrokes = self.errors = self.correct_done = 0
         self.previous_typed = ""
-        lines = textwrap.wrap(self.target, SAMPLE_WIDTH, break_on_hyphens=False)
-        self.sample_text.config(height=len(lines))
-        self.sample_text.delete("1.0", tk.END)
-        self.sample_text.insert("1.0", self.target)
-        self.color_word("")
+        texts = self.long_texts if self.timed.get() else self.texts
+        self.load_sample(random.choice(texts))
         self.input_entry.config(state="normal")
         self.input_entry.delete(0, tk.END)
         self.input_entry.focus_set()
         self.update_stats()
         return "break"
+
+    def load_sample(self, text):
+        self.words = text.split()
+        self.target = " ".join(self.words)
+        self.word_index = self.word_start = 0
+        lines = textwrap.wrap(self.target, SAMPLE_WIDTH, break_on_hyphens=False)
+        self.sample_text.config(height=len(lines))
+        self.sample_text.delete("1.0", tk.END)
+        self.sample_text.insert("1.0", self.target)
+        self.color_word("")
 
     def color_word(self, typed, submitted=False):
         """Colorează cuvântul curent; la trimitere, literele lipsă sunt greșite."""
@@ -91,10 +112,13 @@ class TypeSpeedGUI:
 
     def tick(self):
         if self.start_time is not None and not self.finished:
+            if self.timed.get() and self.elapsed() >= TIME_LIMIT:
+                self.finished = True
+                self.input_entry.config(state="disabled")
             self.update_stats()
         self.root.after(100, self.tick)
 
-    def on_key_release(self, _event=None):
+    def on_typed(self, *_args):
         if self.finished:
             return
         typed = self.input_entry.get()
@@ -111,23 +135,29 @@ class TypeSpeedGUI:
         typed = self.input_entry.get()
         if self.finished or not typed:
             return "break"
-        self.on_key_release()  # prinde și literele tastate chiar înainte de Space
         word = self.words[self.word_index]
         self.color_word(typed, submitted=True)
         missing = max(len(word) - len(typed), 0)
         self.keystrokes += missing
         self.errors += missing
         self.correct_done += self.count_correct(typed)
-        self.input_entry.delete(0, tk.END)
-        self.previous_typed = ""
-        if self.word_index == len(self.words) - 1:
+        last_word = self.word_index == len(self.words) - 1
+        if last_word and not self.timed.get():
             self.finished = True
-            self.input_entry.config(state="disabled")
         else:
             self.correct_done += typed == word  # spațiul, doar după un cuvânt corect
+        if last_word and self.timed.get():
+            # Textul s-a terminat înaintea timpului: continuă cu altul.
+            others = [t for t in self.long_texts if t.split() != self.words]
+            self.load_sample(random.choice(others or self.long_texts))
+        elif not last_word:
             self.word_index += 1
             self.word_start += len(word) + 1
             self.color_word("")
+        # Abia acum, ca golirea casetei să nu recoloreze cuvântul trimis.
+        self.input_entry.delete(0, tk.END)
+        if self.finished:
+            self.input_entry.config(state="disabled")
         self.update_stats()
         return "break"  # spațiul nu mai ajunge în casetă
 
@@ -149,12 +179,23 @@ class TypeSpeedGUI:
             word[i : i + 1] != char for i, char in enumerate(new_chars, start)
         )
 
+    def elapsed(self):
+        seconds = time.monotonic() - self.start_time if self.start_time else 0
+        return min(seconds, TIME_LIMIT) if self.timed.get() else seconds
+
     def update_stats(self):
-        elapsed = time.monotonic() - self.start_time if self.start_time else 0
+        elapsed = self.elapsed()
         correct = self.correct_done + self.count_correct(self.input_entry.get())
         cps = correct / elapsed if elapsed else 0.0
         accuracy = 100 * (1 - self.errors / self.keystrokes) if self.keystrokes else 0.0
         wpm = cps * 60 / 5  # un cuvânt standard = 5 caractere
+        if not self.timed.get():
+            time_text = ""
+        elif self.finished:
+            time_text = f"Timp expirat! Ai scos {wpm:.0f} WPM"
+        else:
+            time_text = f"Timp rămas: {math.ceil(TIME_LIMIT - elapsed)} s"
+        self.time_label.config(text=time_text)
         self.speed_label.config(
             text=f"Viteză: {cps:.2f} CPS | {cps * 60:.2f} CPM | {wpm:.2f} WPM\n"
             f"Precizie: {accuracy:.2f}%\nCaractere greșite: {self.errors}"
