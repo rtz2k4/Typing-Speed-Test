@@ -7,6 +7,8 @@ import tkinter as tk
 import tkinter.font as tkfont
 from pathlib import Path
 
+from sounds import TypingSounds
+
 TEXTS_DIR = Path(__file__).resolve().parent
 TEXT_FILES = ("test.txt", "long_texts.txt")
 TIME_LIMIT = 60  # secunde, în modul cu timer
@@ -34,6 +36,8 @@ class TypeSpeedGUI:
     def __init__(self):
         self.texts = [text for name in TEXT_FILES for text in load_texts(name)]
         self.long_texts = load_texts("long_texts.txt")
+
+        self.sounds = TypingSounds()
 
         self.root = tk.Tk()
         self.root.title("Typing Speed Application")
@@ -92,6 +96,13 @@ class TypeSpeedGUI:
         button.bind("<Leave>", lambda _event: button.config(fg=MUTED))
         button.pack(side="left")
         tk.Label(restart, text="Ctrl+R", font=(mono, 11), bg=BG, fg=MUTED).pack(side="left")
+        self.sound_button = tk.Button(
+            restart, text="♪ sunet", command=self.toggle_sound, font=(mono, 11), bd=0,
+            bg=BG, fg=ACCENT, activebackground=BG, activeforeground=ACCENT,
+            cursor="hand2", takefocus=0,
+        )
+        if self.sounds.available:
+            self.sound_button.pack(side="left", padx=(20, 0))
 
         # Reacționează la fiecare modificare a casetei, nu la ridicarea tastei.
         self.typed_var.trace_add("write", self.on_typed)
@@ -101,6 +112,11 @@ class TypeSpeedGUI:
         self.root.bind("<Control-R>", self.reset)
         self.reset()
         self.tick()
+
+    def toggle_sound(self):
+        self.sounds.enabled = not self.sounds.enabled
+        self.sound_button.config(fg=ACCENT if self.sounds.enabled else MUTED)
+        self.input_entry.focus_set()
 
     def reset(self, _event=None):
         self.start_time = None
@@ -155,7 +171,12 @@ class TypeSpeedGUI:
         if self.finished:
             return
         typed = self.input_entry.get()
+        keystrokes, errors = self.keystrokes, self.errors
         self.count_new_chars(typed)
+        if self.errors > errors:
+            self.sounds.play("wrong")
+        elif self.keystrokes > keystrokes:
+            self.sounds.play("key")
         self.color_word(typed)
         if typed and self.start_time is None:
             self.start_time = time.monotonic()
@@ -168,6 +189,7 @@ class TypeSpeedGUI:
         typed = self.input_entry.get()
         if self.finished or not typed:
             return "break"
+        self.sounds.play("space")
         word = self.words[self.word_index]
         self.color_word(typed, submitted=True)
         missing = max(len(word) - len(typed), 0)
