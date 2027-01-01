@@ -14,7 +14,7 @@ from theme import ACCENT, BG, CORRECT, MUTED, PANEL, WRONG, WRONG_BG
 
 TEXTS_DIR = Path(__file__).resolve().parent
 TEXT_FILES = ("test.txt", "long_texts.txt")
-TIME_LIMIT = 60  # secunde, în modul cu timer
+TIME_LIMITS = (15, 30, 60)  # duratele modurilor cu timer, în secunde
 SAMPLE_WIDTH = 56  # caractere pe rând în textul de copiat
 
 
@@ -42,13 +42,14 @@ class TypeSpeedGUI:
         frame = tk.Frame(self.root, bg=BG)
         frame.pack(expand=True)
 
-        self.timed = tk.BooleanVar(value=False)
+        self.limit = tk.IntVar(value=0)  # secunde; 0 = modul Text, fără timer
         modes = tk.Frame(frame, bg=PANEL, padx=12, pady=4)
         modes.pack()
         self.mode_buttons = {}
-        for label, value in (("Text", False), (f"{TIME_LIMIT} secunde", True)):
+        for value in (0, *TIME_LIMITS):
             self.mode_buttons[value] = tk.Radiobutton(
-                modes, text=label, value=value, variable=self.timed,
+                modes, text=f"{value}s" if value else "Text", value=value,
+                variable=self.limit,
                 command=self.change_mode, font=(mono, 12), takefocus=0, indicatoron=False,
                 bd=0, padx=10, pady=4, bg=PANEL, selectcolor=PANEL,
                 activebackground=PANEL, activeforeground=ACCENT, cursor="hand2",
@@ -153,10 +154,10 @@ class TypeSpeedGUI:
         self.history_open = view is self.history_view
         self.history_button.config(fg=ACCENT if self.history_open else MUTED)
         for value, mode_button in self.mode_buttons.items():
-            mode_button.config(fg=ACCENT if value == self.timed.get() else MUTED)
+            mode_button.config(fg=ACCENT if value == self.limit.get() else MUTED)
 
     def mode_name(self):
-        return f"{TIME_LIMIT}s" if self.timed.get() else "text"
+        return f"{self.limit.get()}s" if self.limit.get() else "text"
 
     def reset(self, _event=None):
         self.start_time = None
@@ -167,7 +168,7 @@ class TypeSpeedGUI:
         self.marks = []  # (secundă, "wrong" sau "fixed"), câte unul pe cuvânt
         self.word_edited = False  # s-a șters ceva din cuvântul curent
         self.show_view(self.typing_view)
-        texts = self.long_texts if self.timed.get() else self.texts
+        texts = self.long_texts if self.limit.get() else self.texts
         self.load_sample(random.choice(texts))
         self.input_entry.config(state="normal")
         self.input_entry.delete(0, tk.END)
@@ -203,7 +204,7 @@ class TypeSpeedGUI:
 
     def tick(self):
         if self.start_time is not None and not self.finished:
-            if self.timed.get() and self.elapsed() >= TIME_LIMIT:
+            if self.limit.get() and self.elapsed() >= self.limit.get():
                 self.finish()
             else:
                 self.update_stats()
@@ -269,11 +270,11 @@ class TypeSpeedGUI:
         elif self.word_edited:
             self.marks.append((self.elapsed(), "fixed"))
         last_word = self.word_index == len(self.words) - 1
-        if last_word and not self.timed.get():
+        if last_word and not self.limit.get():
             self.finished = True
         else:
             self.correct_done += typed == word  # spațiul, doar după un cuvânt corect
-        if last_word and self.timed.get():
+        if last_word and self.limit.get():
             # Textul s-a terminat înaintea timpului: continuă cu altul.
             others = [t for t in self.long_texts if t.split() != self.words]
             self.load_sample(random.choice(others or self.long_texts))
@@ -313,7 +314,7 @@ class TypeSpeedGUI:
 
     def elapsed(self):
         seconds = time.monotonic() - self.start_time if self.start_time else 0
-        return min(seconds, TIME_LIMIT) if self.timed.get() else seconds
+        return min(seconds, self.limit.get()) if self.limit.get() else seconds
 
     def update_stats(self):
         elapsed = self.elapsed()
@@ -323,10 +324,10 @@ class TypeSpeedGUI:
         cps = correct / elapsed if elapsed else 0.0
         accuracy = 100 * (1 - self.errors / self.keystrokes) if self.keystrokes else 0.0
         wpm = cps * 60 / 5  # un cuvânt standard = 5 caractere
-        if not self.timed.get():
+        if not self.limit.get():
             time_text = ""
         else:
-            time_text = f"Timp rămas: {math.ceil(TIME_LIMIT - elapsed)} s"
+            time_text = f"Timp rămas: {math.ceil(self.limit.get() - elapsed)} s"
         self.time_label.config(text=time_text)
         self.speed_label.config(
             text=f"Viteză: {cps:.2f} CPS | {cps * 60:.2f} CPM | {wpm:.2f} WPM\n"
