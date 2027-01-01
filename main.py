@@ -7,6 +7,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from pathlib import Path
 
+from history import HistoryView, add_round
 from results import ResultsView
 from sounds import TypingSounds
 from theme import ACCENT, BG, CORRECT, MUTED, PANEL, WRONG, WRONG_BG
@@ -48,7 +49,7 @@ class TypeSpeedGUI:
         for label, value in (("Text", False), (f"{TIME_LIMIT} secunde", True)):
             self.mode_buttons[value] = tk.Radiobutton(
                 modes, text=label, value=value, variable=self.timed,
-                command=self.reset, font=(mono, 12), takefocus=0, indicatoron=False,
+                command=self.change_mode, font=(mono, 12), takefocus=0, indicatoron=False,
                 bd=0, padx=10, pady=4, bg=PANEL, selectcolor=PANEL,
                 activebackground=PANEL, activeforeground=ACCENT, cursor="hand2",
             )
@@ -58,6 +59,8 @@ class TypeSpeedGUI:
         self.typing_view = tk.Frame(frame, bg=BG)
         self.typing_view.pack()
         self.results_view = ResultsView(frame, mono)
+        self.history_view = HistoryView(frame, mono)
+        self.history_open = False
         self.time_label = tk.Label(self.typing_view, font=(mono, 20), bg=BG, fg=ACCENT)
         self.time_label.pack(pady=(14, 0))
         # spacing2 desparte rândurile; spacing3 e egal, ca Tk să calculeze înălțimea.
@@ -100,6 +103,12 @@ class TypeSpeedGUI:
         )
         if self.sounds.available:
             self.sound_button.pack(side="left", padx=(20, 0))
+        self.history_button = tk.Button(
+            restart, text="istoric", command=self.toggle_history, font=(mono, 11),
+            bd=0, bg=BG, fg=MUTED, activebackground=BG, activeforeground=ACCENT,
+            cursor="hand2", takefocus=0,
+        )
+        self.history_button.pack(side="left", padx=(20, 0))
 
         # Reacționează la fiecare modificare a casetei, nu la ridicarea tastei.
         self.typed_var.trace_add("write", self.on_typed)
@@ -113,7 +122,41 @@ class TypeSpeedGUI:
     def toggle_sound(self):
         self.sounds.enabled = not self.sounds.enabled
         self.sound_button.config(fg=ACCENT if self.sounds.enabled else MUTED)
-        self.input_entry.focus_set()
+        if not self.finished:
+            self.input_entry.focus_set()
+
+    def change_mode(self):
+        if self.history_open:
+            self.show_history()
+        else:
+            self.reset()
+
+    def toggle_history(self):
+        if self.history_open:
+            self.reset()
+        else:
+            self.show_history()
+
+    def show_history(self):
+        """Arată istoricul modului ales; o rundă neterminată se abandonează."""
+        self.finished = True
+        self.input_entry.config(state="disabled")
+        self.show_view(self.history_view)
+        self.history_view.show(self.mode_name())
+        self.root.focus_set()
+
+    def show_view(self, view):
+        """Arată un singur ecran: tastare, rezultate sau istoric."""
+        for other in (self.typing_view, self.results_view, self.history_view):
+            other.pack_forget()
+        view.pack(before=self.restart)
+        self.history_open = view is self.history_view
+        self.history_button.config(fg=ACCENT if self.history_open else MUTED)
+        for value, mode_button in self.mode_buttons.items():
+            mode_button.config(fg=ACCENT if value == self.timed.get() else MUTED)
+
+    def mode_name(self):
+        return f"{TIME_LIMIT}s" if self.timed.get() else "text"
 
     def reset(self, _event=None):
         self.start_time = None
@@ -123,10 +166,7 @@ class TypeSpeedGUI:
         self.history = []  # (secundă, caractere corecte), pentru grafic
         self.marks = []  # (secundă, "wrong" sau "fixed"), câte unul pe cuvânt
         self.word_edited = False  # s-a șters ceva din cuvântul curent
-        self.results_view.pack_forget()
-        self.typing_view.pack(before=self.restart)
-        for value, mode_button in self.mode_buttons.items():
-            mode_button.config(fg=ACCENT if value == self.timed.get() else MUTED)
+        self.show_view(self.typing_view)
         texts = self.long_texts if self.timed.get() else self.texts
         self.load_sample(random.choice(texts))
         self.input_entry.config(state="normal")
@@ -176,18 +216,21 @@ class TypeSpeedGUI:
         duration = max(self.elapsed(), 0.01)
         correct = self.correct_chars()
         self.history.append((duration, correct))
+        wpm = correct / 5 / duration * 60
+        accuracy = 100 * (1 - self.errors / self.keystrokes)
+        if correct:
+            add_round(self.mode_name(), wpm, accuracy, duration)
         self.results_view.show(
-            mode=f"{TIME_LIMIT}s" if self.timed.get() else "text",
-            wpm=correct / 5 / duration * 60,
-            accuracy=100 * (1 - self.errors / self.keystrokes),
+            mode=self.mode_name(),
+            wpm=wpm,
+            accuracy=accuracy,
             correct=correct,
             errors=self.errors,
             duration=duration,
             history=self.history,
             marks=self.marks,
         )
-        self.typing_view.pack_forget()
-        self.results_view.pack(before=self.restart)
+        self.show_view(self.results_view)
         self.root.focus_set()  # caseta e ascunsă, dar Ctrl+R trebuie să meargă
 
     def on_typed(self, *_args):

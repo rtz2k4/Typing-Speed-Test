@@ -11,13 +11,18 @@ RECORDS_FILE = Path(__file__).resolve().with_name("records.json")
 WINDOW = 3  # secunde peste care se calculează viteza din fiecare punct al graficului
 
 
-def update_record(mode, wpm):
-    """Salvează recordul dacă a fost depășit; întoarce recordul de dinainte."""
+def load_records():
     try:
         records = json.loads(RECORDS_FILE.read_text(encoding="utf-8"))
-        previous = float(records.get(mode, 0))
+        return {mode: float(wpm) for mode, wpm in records.items()}
     except (OSError, ValueError, TypeError, AttributeError):
-        records, previous = {}, 0.0  # fișier lipsă sau stricat
+        return {}  # fișier lipsă sau stricat
+
+
+def update_record(mode, wpm):
+    """Salvează recordul dacă a fost depășit; întoarce recordul de dinainte."""
+    records = load_records()
+    previous = records.get(mode, 0.0)
     if wpm > previous:
         records[mode] = round(wpm, 2)
         try:
@@ -59,6 +64,16 @@ def tick_step(maximum, most):
     return next((s for s in steps if maximum / s <= most), maximum / most)
 
 
+def add_stat(parent, title, size, mono, side="top"):
+    """Un titlu gri cu o valoare mare dedesubt; întoarce eticheta valorii."""
+    box = tk.Frame(parent, bg=BG)
+    box.pack(side=side, anchor="nw", padx=0 if side == "top" else 30)
+    tk.Label(box, text=title, font=(mono, 13), bg=BG, fg=MUTED).pack(anchor="w")
+    value = tk.Label(box, font=(mono, size), bg=BG, fg=ACCENT)
+    value.pack(anchor="w")
+    return value
+
+
 class ResultsView(tk.Frame):
     WIDTH, HEIGHT = 700, 290
     LEFT, RIGHT, TOP, BOTTOM = 50, 15, 15, 30  # marginile graficului
@@ -70,8 +85,8 @@ class ResultsView(tk.Frame):
         top.pack(pady=(20, 0))
         big = tk.Frame(top, bg=BG)
         big.pack(side="left", padx=(0, 25))
-        self.wpm = self.add_stat(big, "wpm", 44)
-        self.accuracy = self.add_stat(big, "precizie", 44)
+        self.wpm = add_stat(big, "wpm", 44, mono)
+        self.accuracy = add_stat(big, "precizie", 44, mono)
         self.record = tk.Label(big, font=(mono, 12), bg=BG, justify="left")
         self.record.pack(anchor="w", pady=(6, 0))
 
@@ -90,17 +105,9 @@ class ResultsView(tk.Frame):
 
         bottom = tk.Frame(self, bg=BG)
         bottom.pack(pady=25)
-        self.characters = self.add_stat(bottom, "caractere", 18, side="left")
-        self.consistency = self.add_stat(bottom, "consistență", 18, side="left")
-        self.time = self.add_stat(bottom, "timp", 18, side="left")
-
-    def add_stat(self, parent, title, size, side="top"):
-        box = tk.Frame(parent, bg=BG)
-        box.pack(side=side, anchor="nw", padx=0 if side == "top" else 30)
-        tk.Label(box, text=title, font=(self.mono, 13), bg=BG, fg=MUTED).pack(anchor="w")
-        value = tk.Label(box, font=(self.mono, size), bg=BG, fg=ACCENT)
-        value.pack(anchor="w")
-        return value
+        self.characters = add_stat(bottom, "caractere", 18, mono, side="left")
+        self.consistency = add_stat(bottom, "consistență", 18, mono, side="left")
+        self.time = add_stat(bottom, "timp", 18, mono, side="left")
 
     def show(self, mode, wpm, accuracy, correct, errors, duration, history, marks):
         points = speed_curve(history, duration)
